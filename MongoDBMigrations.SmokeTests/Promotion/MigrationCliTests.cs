@@ -138,4 +138,28 @@ public sealed class MigrationCliTests
         var code = await MigrationCli.RunCliAsync(App(new Ins(1), new Ins(2)), new[] { "pending", "--env", "dev" }, Config("dev"));
         Assert.AreEqual(0, code);
     }
+
+    [TestMethod]
+    public async Task Rollback_missing_to_is_a_usage_error_before_connection_resolve()
+    {
+        // 'prod' is NOT in Config("dev"), so resolving it would fail with exit 1.
+        // A missing --to must be caught first as a usage error (exit 2), proving the order.
+        var code = await MigrationCli.RunCliAsync(App(new RevIns(1)), new[] { "rollback", "--env", "prod" }, Config("dev"));
+        Assert.AreEqual(2, code);
+    }
+
+    [TestMethod]
+    public async Task Rollback_with_force_over_irreversible_returns_zero()
+    {
+        var app = App(new RevIns(1), new IrrIns(2));
+        await MigrationCli.RunCliAsync(app, new[] { "apply", "--env", "dev" }, Config("dev"));   // checkpoint 2
+
+        // Without --force this blocks (exit 1, see Rollback_blocked_on_irreversible_returns_one).
+        // With --force the irreversible step is skipped and the checkpoint still advances to 0.
+        var code = await MigrationCli.RunCliAsync(app, new[] { "rollback", "--env", "dev", "--to", "0", "--force" }, Config("dev"));
+
+        Assert.AreEqual(0, code);
+        var db = new MongoClient(_daemon.ConnectionString).GetDatabase(_daemon.DatabaseName);
+        Assert.AreEqual(0L, new CheckpointStore(db).Current().Unwrap());
+    }
 }
