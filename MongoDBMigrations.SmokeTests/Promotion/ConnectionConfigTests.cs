@@ -44,4 +44,15 @@ public sealed class ConnectionConfigTests
 
         Assert.AreEqual("app_eu2", result.Unwrap().DatabaseNamespace.DatabaseName);
     }
+
+    [TestMethod]
+    public void ResolveConnection_embeds_the_database_in_the_uri()
+    {
+        var cfg = Config("staging", "mongodb://localhost:27017", "app_staging");
+
+        var (uri, db) = ConnectionConfig.ResolveConnection(cfg, "staging").Unwrap();
+
+        Assert.AreEqual("app_staging", db);
+        StringAssert.Contains(uri, "app_staging");
+    }
 }

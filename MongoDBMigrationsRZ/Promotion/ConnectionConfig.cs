@@ -19,4 +19,21 @@ public static class ConnectionConfig
 
         return TryCatch(() => new MongoClient(url).GetDatabase(databaseName));
     }
+
+    public static Outcome<(string Uri, string Database)> ResolveConnection(IConfiguration config, string env, string? connectionOverride = null)
+    {
+        var section = config.GetSection($"Migrations:Environments:{env}");
+        var connectionString = connectionOverride ?? section["ConnectionString"];
+        if (string.IsNullOrWhiteSpace(connectionString))
+            return ErrorInfo.New(INVALID_REQUEST, $"No connection string for environment '{env}'.");
+
+        if (Fail(TryCatch(() => new MongoUrlBuilder(connectionString)), out var be, out var builder)) return be.Trace();
+
+        var database = section["DatabaseName"] is { Length: > 0 } d ? d : builder.DatabaseName;
+        if (string.IsNullOrWhiteSpace(database))
+            return ErrorInfo.New(INVALID_REQUEST, $"No database name for environment '{env}' (set DatabaseName or include it in the connection string).");
+
+        builder.DatabaseName = database;
+        return (builder.ToString(), database);
+    }
 }

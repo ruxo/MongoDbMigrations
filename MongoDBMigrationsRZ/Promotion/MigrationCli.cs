@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using LanguageExt;
 using Microsoft.Extensions.Configuration;
 using MongoDB.Driver;
 
@@ -50,8 +51,34 @@ public static class MigrationCli
                     };
                 }
 
+                case "backup":
+                case "restore":
+                {
+                    if (string.IsNullOrWhiteSpace(env))
+                        return Fail2("Missing required option: --env <name>.");
+
+                    string? fromDir = null;
+                    if (command == "restore")
+                    {
+                        fromDir = Flag(args, "--from");
+                        if (string.IsNullOrWhiteSpace(fromDir))
+                            return Fail2("restore requires --from <dir>.");
+                    }
+
+                    if (Fail(ConnectionConfig.ResolveConnection(config, env, connectionOverride), out var ce, out var conn))
+                        return Fail1(ce);
+
+                    if (command == "backup")
+                    {
+                        var outDir = Flag(args, "--out") ?? $"./backup/{env}";
+                        return FinishUnit(BackupTools.Run("mongodump", BackupTools.DumpArgs(conn.Uri, outDir)), $"{env}: backed up to {outDir}");
+                    }
+
+                    return FinishUnit(BackupTools.Run("mongorestore", BackupTools.RestoreArgs(conn.Uri, fromDir!)), $"{env}: restored from {fromDir}");
+                }
+
                 default:
-                    Console.Error.WriteLine($"Unknown command '{command}'. Expected: apply | status | new | rollback | pending.");
+                    Console.Error.WriteLine($"Unknown command '{command}'. Expected: apply | status | new | rollback | pending | backup | restore.");
                     return Task.FromResult(2);
             }
         }
@@ -95,6 +122,17 @@ public static class MigrationCli
             return Task.FromResult(1);
         }
         Console.WriteLine(onSuccess(value));
+        return Task.FromResult(0);
+    }
+
+    static Task<int> FinishUnit(Outcome<Unit> outcome, string onSuccess)
+    {
+        if (Fail(outcome, out var e))
+        {
+            Console.Error.WriteLine($"FAILED [{e?.Code}] {e?.Message}");
+            return Task.FromResult(1);
+        }
+        Console.WriteLine(onSuccess);
         return Task.FromResult(0);
     }
 

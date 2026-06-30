@@ -162,4 +162,11 @@ public sealed class MigrationCliTests
         var db = new MongoClient(_daemon.ConnectionString).GetDatabase(_daemon.DatabaseName);
         Assert.AreEqual(0L, new CheckpointStore(db).Current().Unwrap());
     }
+
+    [TestMethod]
+    public async Task Restore_without_from_returns_two()
+    {
+        var code = await MigrationCli.RunCliAsync(App(new Ins(1)), new[] { "restore", "--env", "dev" }, Config("dev"));
+        Assert.AreEqual(2, code);
+    }
 }
