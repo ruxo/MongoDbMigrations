@@ -78,4 +78,64 @@ public sealed class MigrationCliTests
         var code = await MigrationCli.RunCliAsync(App(new Ins(1)), new[] { "apply" }, Config("dev"));
         Assert.AreEqual(2, code);
     }
+
+    // A reversible step so rollback has a Down to run.
+    sealed class RevIns(long id) : SourceStep
+    {
+        public override long Id => id;
+        public override string Name => $"r-{id}";
+        public override Reversibility Reversibility => Reversibility.Reversible;
+        public override Outcome<Unit> Up(StepContext ctx) => TryCatch(() =>
+            ctx.Database.GetCollection<BsonDocument>("w").InsertOne(ctx.Session, new BsonDocument("id", id)));
+        public override Outcome<Unit> Down(StepContext ctx) => TryCatch(() =>
+            { ctx.Database.GetCollection<BsonDocument>("w").DeleteOne(ctx.Session, new BsonDocument("id", id)); });
+    }
+
+    // An irreversible step: rollback should block.
+    sealed class IrrIns(long id) : SourceStep
+    {
+        public override long Id => id;
+        public override string Name => $"i-{id}";
+        public override Reversibility Reversibility => Reversibility.Irreversible;
+        public override Outcome<Unit> Up(StepContext ctx) => TryCatch(() =>
+            ctx.Database.GetCollection<BsonDocument>("w").InsertOne(ctx.Session, new BsonDocument("id", id)));
+    }
+
+    [TestMethod]
+    public async Task Rollback_returns_zero_and_moves_checkpoint_down()
+    {
+        var app = App(new RevIns(1), new RevIns(2));
+        await MigrationCli.RunCliAsync(app, new[] { "apply", "--env", "dev" }, Config("dev"));     // checkpoint 2
+
+        var code = await MigrationCli.RunCliAsync(app, new[] { "rollback", "--env", "dev", "--to", "1" }, Config("dev"));
+
+        Assert.AreEqual(0, code);
+        var db = new MongoClient(_daemon.ConnectionString).GetDatabase(_daemon.DatabaseName);
+        Assert.AreEqual(1L, new CheckpointStore(db).Current().Unwrap());
+    }
+
+    [TestMethod]
+    public async Task Rollback_blocked_on_irreversible_returns_one()
+    {
+        var app = App(new RevIns(1), new IrrIns(2));
+        await MigrationCli.RunCliAsync(app, new[] { "apply", "--env", "dev" }, Config("dev"));     // checkpoint 2
+
+        var code = await MigrationCli.RunCliAsync(app, new[] { "rollback", "--env", "dev", "--to", "0" }, Config("dev"));
+
+        Assert.AreEqual(1, code);                                                                  // blocked → exit 1
+    }
+
+    [TestMethod]
+    public async Task Rollback_without_to_returns_two()
+    {
+        var code = await MigrationCli.RunCliAsync(App(new RevIns(1)), new[] { "rollback", "--env", "dev" }, Config("dev"));
+        Assert.AreEqual(2, code);
+    }
+
+    [TestMethod]
+    public async Task Pending_returns_zero()
+    {
+        var code = await MigrationCli.RunCliAsync(App(new Ins(1), new Ins(2)), new[] { "pending", "--env", "dev" }, Config("dev"));
+        Assert.AreEqual(0, code);
+    }
 }
