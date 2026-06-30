@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Threading;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using MongoDB.Bson;
@@ -102,5 +103,40 @@ public sealed class MigrationAppTests
 
         Assert.IsTrue(Fail(app.New("staging", _db, CancellationToken.None), out var e));
         Assert.AreEqual(INVALID_REQUEST, e?.Code);
+    }
+
+    [TestMethod]
+    public void Rollback_dispatches_Source_by_role()
+    {
+        var app = MigrationApp.Create()
+            .Source("dev", d => d.Step(new Ins(1)).Step(new Ins(2)).Step(new Ins(3)))
+            .Build().Unwrap();
+        app.Apply("dev", _db, CancellationToken.None);                       // checkpoint 3
+
+        var result = app.Rollback("dev", _db, 1, new RollbackOptions(Force: true, Yes: false), CancellationToken.None);
+
+        Assert.AreEqual(1L, result.Unwrap());
+        Assert.AreEqual(1L, app.Status(_db).Unwrap());
+    }
+
+    [TestMethod]
+    public void Rollback_unknown_env_is_invalid_request()
+    {
+        var app = Built();
+        Assert.IsTrue(Fail(app.Rollback("nope", _db, 0, new RollbackOptions(false, false), CancellationToken.None), out var e));
+        Assert.AreEqual(INVALID_REQUEST, e?.Code);
+    }
+
+    [TestMethod]
+    public void Pending_lists_unapplied_Source_steps()
+    {
+        var app = MigrationApp.Create()
+            .Source("dev", d => d.Step(new Ins(1)).Step(new Ins(2)).Step(new Ins(3)))
+            .Build().Unwrap();
+        // env at checkpoint 0 → all three pending
+
+        var pending = app.Pending("dev", _db).Unwrap();
+
+        CollectionAssert.AreEqual(new[] { 1L, 2L, 3L }, pending.Select(p => p.Id).ToArray());
     }
 }

@@ -97,8 +97,49 @@ public sealed class MigrationApp
 
     public bool Knows(string env) => env == sourceName || downstream.ContainsKey(env);
 
+    public Outcome<long> Rollback(string env, IMongoDatabase db, long to, RollbackOptions opts, CancellationToken ct)
+    {
+        var checkpoints = new CheckpointStore(db);
+
+        if (env == sourceName)
+            return new SourceRollbackRunner(db, checkpoints, sourceSteps, to, opts.Force, opts.Yes, env, ct).Apply();
+
+        if (downstream.TryGetValue(env, out var delta))
+            return new DownstreamRollbackRunner(db, checkpoints, delta, to, opts.Force, opts.Yes, env, ct).Apply();
+
+        return ErrorInfo.New(INVALID_REQUEST, $"No Source or Downstream environment named '{env}' to roll back.");
+    }
+
+    public Outcome<IReadOnlyList<PendingItem>> Pending(string env, IMongoDatabase db)
+    {
+        if (Fail(new CheckpointStore(db).Current(), out var ce, out var current)) return ce.Trace();
+
+        if (env == sourceName)
+        {
+            IReadOnlyList<PendingItem> items = sourceSteps
+                .Where(s => s.Id > current).OrderBy(s => s.Id)
+                .Select(s => new PendingItem(s.Id, s.Name, s.Reversibility.ToString()))
+                .ToArray();
+            return SuccessOutcome(items);
+        }
+
+        if (downstream.TryGetValue(env, out var delta))
+        {
+            IReadOnlyList<PendingItem> items = current == delta.From && current != delta.To
+                ? new[] { new PendingItem(delta.To, delta.Name, delta.Reversibility.ToString()) }
+                : Array.Empty<PendingItem>();
+            return SuccessOutcome(items);
+        }
+
+        return ErrorInfo.New(INVALID_REQUEST, $"No Source or Downstream environment named '{env}'.");
+    }
+
     void EnsureMutable()
     {
         if (built) throw new InvalidOperationException("MigrationApp is built; register environments before Build().");
     }
 }
+
+public readonly record struct RollbackOptions(bool Force, bool Yes);
+
+public sealed record PendingItem(long Id, string Name, string Reversibility);
