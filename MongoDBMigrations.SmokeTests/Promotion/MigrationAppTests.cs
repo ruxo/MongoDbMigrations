@@ -139,4 +139,31 @@ public sealed class MigrationAppTests
 
         CollectionAssert.AreEqual(new[] { 1L, 2L, 3L }, pending.Select(p => p.Id).ToArray());
     }
+
+    [TestMethod]
+    public void Pending_lists_the_delta_for_a_fresh_Downstream_then_empty_after_apply()
+    {
+        var app = Built();   // Source "dev" + Downstream "staging" => Delta(0, 2)
+
+        var before = app.Pending("staging", _db).Unwrap();   // fresh db: current=0 == From, != To
+        Assert.AreEqual(1, before.Count);
+        Assert.AreEqual(2L, before[0].Id);                   // the delta's To
+
+        app.Apply("staging", _db, CancellationToken.None);   // staging advances to 2
+
+        var after = app.Pending("staging", _db).Unwrap();    // current=2 != From(0) => empty
+        Assert.AreEqual(0, after.Count);
+    }
+
+    [TestMethod]
+    public void Rollback_against_a_Bootstrap_only_env_is_invalid_request()
+    {
+        var app = MigrationApp.Create()
+            .Source("dev", d => d.Step(new Ins(1)))
+            .Bootstrap("eu2", new Boot(1))
+            .Build().Unwrap();
+
+        Assert.IsTrue(Fail(app.Rollback("eu2", _db, 0, new RollbackOptions(false, false), CancellationToken.None), out var e));
+        Assert.AreEqual(INVALID_REQUEST, e?.Code);   // bootstrap name is neither Source nor Downstream
+    }
 }
