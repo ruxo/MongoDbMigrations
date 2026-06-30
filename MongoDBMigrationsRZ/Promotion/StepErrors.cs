@@ -19,4 +19,10 @@ public static class StepErrors
 
     public static ErrorInfo NotEmpty(string env, long current)
         => ErrorInfo.New(NotEmptyCode, $"Environment '{env}' is already initialized at checkpoint {current}; use 'apply', not 'new'.");
+
+    public const string RollbackBlockedCode = "migration.rollback_blocked";
+    public const string RollbackNeedsConfirmCode = "migration.rollback_needs_confirm";
+
+    public static ErrorInfo RollbackBlocked(string report) => ErrorInfo.New(RollbackBlockedCode, report);
+    public static ErrorInfo RollbackNeedsConfirm(string report) => ErrorInfo.New(RollbackNeedsConfirmCode, report);
 }
