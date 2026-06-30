@@ -28,7 +28,7 @@ public static class BackupTools
         var psi = new ProcessStartInfo(exe)
         {
             RedirectStandardError = true,
-            RedirectStandardOutput = true,
+            RedirectStandardOutput = false,
             UseShellExecute = false,
         };
         foreach (var a in args) psi.ArgumentList.Add(a);

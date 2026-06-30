@@ -34,6 +34,7 @@ public static class ConnectionConfig
             return ErrorInfo.New(INVALID_REQUEST, $"No database name for environment '{env}' (set DatabaseName or include it in the connection string).");
 
         builder.DatabaseName = database;
-        return (builder.ToString(), database);
+        if (Fail(TryCatch(() => builder.ToString()), out var te, out var uri)) return te.Trace();
+        return (uri, database);
     }
 }
