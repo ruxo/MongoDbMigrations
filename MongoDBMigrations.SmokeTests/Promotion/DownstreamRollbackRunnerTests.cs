@@ -49,7 +49,7 @@ public sealed class DownstreamRollbackRunnerTests
     }
 
     [TestMethod]
-    public void Rejects_when_env_is_not_at_To()
+    public void Is_a_no_op_when_already_at_From()
     {
         var d = new Delta(0, 7);                         // env still at 0 (never applied)
 
@@ -57,6 +57,20 @@ public sealed class DownstreamRollbackRunnerTests
             force: false, yes: false, "staging", CancellationToken.None).Apply();
 
         Assert.AreEqual(0L, result.Unwrap());            // current == From → no-op
+    }
+
+    [TestMethod]
+    public void Rejects_when_env_has_drifted_from_both_From_and_To()
+    {
+        ApplyUp(new Delta(0, 7));                         // env now at checkpoint 7
+
+        // A delta whose From(0)/To(14) bracket excludes current(7): 7 != From and 7 != To → drift.
+        var result = new DownstreamRollbackRunner(_db, new CheckpointStore(_db), new Delta(0, 14), to: 0,
+            force: false, yes: false, "staging", CancellationToken.None).Apply();
+
+        Assert.IsTrue(Fail(result, out var e));
+        Assert.AreEqual(StepErrors.DriftCode, e?.Code);
+        Assert.AreEqual(7L, Current());                  // unchanged
     }
 
     [TestMethod]
