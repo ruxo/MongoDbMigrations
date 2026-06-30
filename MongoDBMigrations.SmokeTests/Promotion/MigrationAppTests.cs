@@ -26,6 +26,16 @@ public sealed class MigrationAppTests
         public override Outcome<Unit> Up(StepContext ctx) => TryCatch(() =>
             ctx.Database.GetCollection<BsonDocument>("w").InsertOne(ctx.Session, new BsonDocument("id", id)));
     }
+    sealed class RevIns(long id) : SourceStep
+    {
+        public override long Id => id;
+        public override string Name => $"r-{id}";
+        public override Reversibility Reversibility => Reversibility.Reversible;
+        public override Outcome<Unit> Up(StepContext ctx) => TryCatch(() =>
+            ctx.Database.GetCollection<BsonDocument>("w").InsertOne(ctx.Session, new BsonDocument("id", id)));
+        public override Outcome<Unit> Down(StepContext ctx) => TryCatch(() =>
+            { ctx.Database.GetCollection<BsonDocument>("w").DeleteOne(ctx.Session, new BsonDocument("id", id)); });
+    }
     sealed class Delta(long from, long to) : DeltaStep
     {
         public override long From => from; public override long To => to;
@@ -109,14 +119,15 @@ public sealed class MigrationAppTests
     public void Rollback_dispatches_Source_by_role()
     {
         var app = MigrationApp.Create()
-            .Source("dev", d => d.Step(new Ins(1)).Step(new Ins(2)).Step(new Ins(3)))
+            .Source("dev", d => d.Step(new RevIns(1)).Step(new RevIns(2)).Step(new RevIns(3)))
             .Build().Unwrap();
-        app.Apply("dev", _db, CancellationToken.None);                       // checkpoint 3
+        app.Apply("dev", _db, CancellationToken.None);                       // checkpoint 3, 3 rows
 
-        var result = app.Rollback("dev", _db, 1, new RollbackOptions(Force: true, Yes: false), CancellationToken.None);
+        var result = app.Rollback("dev", _db, 1, new RollbackOptions(Force: false, Yes: false), CancellationToken.None);
 
         Assert.AreEqual(1L, result.Unwrap());
         Assert.AreEqual(1L, app.Status(_db).Unwrap());
+        Assert.AreEqual(1L, _db.GetCollection<BsonDocument>("w").CountDocuments(FilterDefinition<BsonDocument>.Empty)); // Downs for 2,3 ran
     }
 
     [TestMethod]

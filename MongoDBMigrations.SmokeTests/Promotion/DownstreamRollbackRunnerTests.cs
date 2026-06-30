@@ -46,6 +46,11 @@ public sealed class DownstreamRollbackRunnerTests
         Assert.AreEqual(0L, result.Unwrap());
         Assert.AreEqual(0L, Current());
         Assert.AreEqual(0L, Promoted());                 // Down undid the promotion
+
+        var rec = _db.GetCollection<CheckpointRecord>(CheckpointStore.CollectionName)
+                     .Find(FilterDefinition<CheckpointRecord>.Empty).SortByDescending(x => x.Seq).First();
+        Assert.AreEqual("down", rec.Direction);
+        Assert.IsTrue(rec.Ok);
     }
 
     [TestMethod]
@@ -84,6 +89,20 @@ public sealed class DownstreamRollbackRunnerTests
 
         Assert.IsTrue(Fail(result, out var e));
         Assert.AreEqual(StepErrors.RollbackBlockedCode, e?.Code);
+        Assert.AreEqual(7L, Current());                  // unchanged
+    }
+
+    [TestMethod]
+    public void Lossy_delta_without_yes_needs_confirmation()
+    {
+        var d = new Delta(0, 7, Reversibility.Lossy);
+        ApplyUp(d);                                      // checkpoint 7
+
+        var result = new DownstreamRollbackRunner(_db, new CheckpointStore(_db), d, to: 0,
+            force: false, yes: false, "staging", CancellationToken.None).Apply();
+
+        Assert.IsTrue(Fail(result, out var e));
+        Assert.AreEqual(StepErrors.RollbackNeedsConfirmCode, e?.Code);
         Assert.AreEqual(7L, Current());                  // unchanged
     }
 }

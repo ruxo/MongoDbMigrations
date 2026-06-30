@@ -52,6 +52,12 @@ public sealed class SourceRollbackRunnerTests
         Assert.AreEqual(1L, Current());                  // back to checkpoint 1
         Assert.AreEqual(1L, Rows());                     // steps 2 and 3 undone
         Assert.AreEqual(1L, RowsWithId(1));              // step 1 kept
+
+        var rec = _db.GetCollection<CheckpointRecord>(CheckpointStore.CollectionName)
+                     .Find(FilterDefinition<CheckpointRecord>.Empty).SortByDescending(x => x.Seq).First();
+        Assert.AreEqual("down", rec.Direction);
+        Assert.IsTrue(rec.Ok);
+        Assert.AreEqual("Reversible", rec.Reversibility);
     }
 
     [TestMethod]
@@ -95,6 +101,36 @@ public sealed class SourceRollbackRunnerTests
             force: false, yes: false, "dev", CancellationToken.None).Apply();
 
         Assert.AreEqual(2L, result.Unwrap());
+        Assert.AreEqual(2L, Current());
         Assert.AreEqual(2L, Rows());
+    }
+
+    [TestMethod]
+    public void Lossy_step_without_yes_needs_confirmation_and_changes_nothing()
+    {
+        var steps = Steps(new Ins(1), new Ins(2, Reversibility.Lossy));
+        ApplyUp(steps);                                  // checkpoint 2, two rows
+
+        var result = new SourceRollbackRunner(_db, new CheckpointStore(_db), steps, to: 0,
+            force: false, yes: false, "dev", CancellationToken.None).Apply();
+
+        Assert.IsTrue(Fail(result, out var e));
+        Assert.AreEqual(StepErrors.RollbackNeedsConfirmCode, e?.Code);
+        Assert.AreEqual(2L, Current());                  // unchanged
+        Assert.AreEqual(2L, Rows());                     // unchanged
+    }
+
+    [TestMethod]
+    public void Lossy_step_with_yes_rolls_back_and_undoes_writes()
+    {
+        var steps = Steps(new Ins(1), new Ins(2, Reversibility.Lossy));
+        ApplyUp(steps);                                  // checkpoint 2
+
+        var result = new SourceRollbackRunner(_db, new CheckpointStore(_db), steps, to: 0,
+            force: false, yes: true, "dev", CancellationToken.None).Apply();
+
+        Assert.AreEqual(0L, result.Unwrap());
+        Assert.AreEqual(0L, Current());
+        Assert.AreEqual(0L, Rows());                     // both Downs ran
     }
 }
