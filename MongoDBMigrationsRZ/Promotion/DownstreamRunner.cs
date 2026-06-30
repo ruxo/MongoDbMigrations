@@ -21,10 +21,11 @@ public sealed class DownstreamRunner(
         var record = new CheckpointRecord
         {
             StepName = delta.Name, Role = "downstream", Direction = "up",
-            From = delta.From, To = delta.To, AppliedAtUtc = DateTime.UtcNow, Ok = true
+            From = delta.From, To = delta.To, Reversibility = delta.Reversibility.ToString(),
+            AppliedAtUtc = DateTime.UtcNow, Ok = true
         };
 
-        if (Fail(StepExecutor.Run(database, checkpoints, delta, record, ct), out var se)) return se.Trace();
+        if (Fail(StepExecutor.Run(database, checkpoints, delta.Up, delta.Name, record, ct), out var se)) return se.Trace();
 
         return delta.To;
     }

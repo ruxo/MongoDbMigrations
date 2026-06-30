@@ -23,10 +23,11 @@ public sealed class SourceRunner(
             var record = new CheckpointRecord
             {
                 StepName = step.Name, Role = "source", Direction = "up",
-                From = current, To = step.Id, AppliedAtUtc = DateTime.UtcNow, Ok = true
+                From = current, To = step.Id, Reversibility = step.Reversibility.ToString(),
+                AppliedAtUtc = DateTime.UtcNow, Ok = true
             };
 
-            if (Fail(StepExecutor.Run(database, checkpoints, step, record, ct), out var se)) return se.Trace();
+            if (Fail(StepExecutor.Run(database, checkpoints, step.Up, step.Name, record, ct), out var se)) return se.Trace();
 
             current = step.Id;
         }

@@ -5,15 +5,16 @@ using MongoDB.Driver;
 
 namespace MongoDBMigrations;
 
-// Runs one MigrationStep inside its own session/transaction and appends a checkpoint
-// record, atomically. Total (errors as values). The ONE sanctioned try/catch in the
-// engine is Guarded(), which wraps the call to a user-authored step's Up so a
+// Runs one step operation (Up or Down) inside its own session/transaction and appends a
+// checkpoint record, atomically. Total (errors as values). The ONE sanctioned try/catch in
+// the engine is Guarded(), which wraps the call to a user-authored step body so a
 // contract-violating throw becomes a failed Outcome with a warning.
 static class StepExecutor
 {
     public static Outcome<Unit> Run(
         IMongoDatabase database, CheckpointStore checkpoints,
-        MigrationStep step, CheckpointRecord record, CancellationToken ct)
+        Func<StepContext, Outcome<Unit>> operation, string stepName,
+        CheckpointRecord record, CancellationToken ct)
     {
         if (Fail(TryCatch(() => database.Client.StartSession()), out var se, out var session)) return se.Trace();
         using var _ = session;
@@ -22,7 +23,7 @@ static class StepExecutor
 
         var ctx = new StepContext(database, session, ct);
 
-        if (Fail(Guarded(() => step.Up(ctx), step.Name), out var ue)) return AbortThen(session, ct, ue);
+        if (Fail(Guarded(() => operation(ctx), stepName), out var ue)) return AbortThen(session, ct, ue);
 
         if (Fail(checkpoints.Append(session, record), out var ae)) return AbortThen(session, ct, ae);
 
